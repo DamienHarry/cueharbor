@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>曲笺 CueHarbor｜戏曲字幕转码台</title>
+<link rel="stylesheet" href="style.css">
+<script src="cueharbor.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <p class="mark">CUEHARBOR · 曲笺</p>
+    <h1>戏曲字幕转码台</h1>
+    <p>转码旧字幕，按行当筛选，保留同场对白。全程在本机处理，不上传文件。</p>
+  </header>
+  <section class="panel" aria-labelledby="import-title">
+    <h2 id="import-title">1. 导入字幕</h2>
+    <form id="import">
+      <label>字幕文件（最大 6 MB）<input id="file" type="file" accept=".srt,.vtt"></label>
+      <label>读取方式<select id="encoding">
+        <option value="">自动识别 UTF-8 / 带 BOM 的 UTF-16 SRT</option>
+        <option value="gb18030">旧字幕 SRT · GB18030 / GBK</option>
+        <option value="big5">旧字幕 SRT · Big5</option>
+      </select></label>
+      <div class="actions">
+        <button type="submit">读取文件</button>
+        <button type="button" class="quiet" id="sample">试用虚构对白</button>
+      </div>
+    </form>
+    <p id="status" role="status">请选择文件，或先试用示例。</p>
+  </section>
+  <section class="panel" aria-labelledby="export-title">
+    <h2 id="export-title">2. 筛选并导出</h2>
+    <div class="actions">
+      <label>行当<select id="role" disabled><option value="">全部字幕</option></select></label>
+      <button id="export" disabled>下载 UTF-8 SRT</button>
+    </div>
+    <p class="note">筛中一位行当时，保留整条字幕；不拆分同一时间段的其他对白。预览最多 25 条，下载包含所有匹配条目。</p>
+    <pre id="preview" tabindex="0" aria-label="字幕预览">尚无字幕。</pre>
+  </section>
+</main>
+</body>
+</html>

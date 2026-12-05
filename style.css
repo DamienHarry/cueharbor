@@ -1,0 +1,23 @@
+:root {color-scheme:light dark; --bg:#f6efe4; --paper:#fffaf2; --ink:#27241e; --muted:#67584e; --accent:#872d29; --line:#d8c8b6}
+@media (prefers-color-scheme:dark) {
+  :root {--bg:#1c1817; --paper:#27201e; --ink:#fff1df; --muted:#d6beaa; --accent:#ffb7a6; --line:#665045}
+}
+* {box-sizing:border-box}
+body {margin:0; background:var(--bg); color:var(--ink); font:1rem/1.55 system-ui,sans-serif}
+main {width:min(48rem,100% - 2rem); margin:2.5rem auto 3rem}
+header {border-top:.26rem solid var(--accent); margin-bottom:1.4rem; padding-top:1.2rem}
+h1,h2,p {margin:0 0 .6rem}
+h1 {font-size:clamp(1.8rem,6vw,3rem); line-height:1.2}
+h2 {font-size:1.2rem}
+.mark {color:var(--accent); font-weight:750; letter-spacing:.14em}
+.panel {background:var(--paper); border:1px solid var(--line); border-radius:1rem; margin:1rem 0; padding:clamp(1rem,4vw,1.55rem)}
+label {display:grid; gap:.28rem; margin:.45rem 0}
+input,select,button {font:inherit; max-width:100%}
+input,select {min-width:0; color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:.5rem; padding:.45rem}
+button {padding:.45rem .8rem; border-radius:.5rem; border:1px solid var(--accent); background:var(--accent); color:var(--paper); font-weight:650}
+button.quiet {background:transparent; color:var(--accent)}
+button:disabled {opacity:.54}
+.actions {display:flex; flex-wrap:wrap; gap:.5rem; align-items:end}
+#status {margin:.85rem 0 0; overflow-wrap:anywhere}
+.note {color:var(--muted); font-size:.9rem; margin-top:.6rem}
+pre {white-space:pre-wrap; overflow-wrap:anywhere; padding:.9rem; background:var(--bg); border-radius:.55rem; max-height:19rem; overflow:auto}
