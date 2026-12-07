@@ -2,12 +2,60 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
-const {readFileSync} = require('node:fs');
+const {mkdtempSync, readFileSync, rmSync, writeFileSync} = require('node:fs');
+const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {readCaptions, selectRole, toSrt, SAMPLE, MAX_BYTES} = require('./cueharbor.js');
 const prefix = '1\r\n00:00:00,500 --> 00:00:03,000\r\n';
 const fixture = prefix + '【旦】唱\r\n';
 const legacy = hex => Buffer.concat([Buffer.from(prefix),Buffer.from(hex,'hex'),Buffer.from('\r\n')]);
+
+const inlineCue = words => 'WEBVTT\n\n00:00.500 --> 00:03.000\n' + words + '\n';
+const siblingVtt = inlineCue('<v.arias 旦>園裡起風了。</v> \t<v 生>我去掩門。</v>') +
+  '\n00:03.200 --> 00:05.000\n<v 旦>且慢。</v>\n';
+const siblingSrt = '1\n00:00:00,500 --> 00:00:03,000\n【旦】園裡起風了。\n【生】我去掩門。\n';
+
+test('same-line closed voice spans yield one timed cue and both roles', () => {
+  const {cues} = readCaptions(Buffer.from(siblingVtt), {format:'vtt'});
+  const selected = selectRole(cues,'生');
+  assert.equal(cues.length, 2);
+  assert.equal(selectRole(cues,'旦').length, 2);
+  assert.deepEqual(selected, [
+    {start:500,end:3000,words:'【旦】園裡起風了。\n【生】我去掩門。',roles:['旦','生']}
+  ]);
+  assert.equal(toSrt(selected), siblingSrt);
+});
+
+test('mixed inline dialogue and unclosed spans retain their original line semantics', () => {
+  const cases = [
+    ['<v 旦>甲</v> 敘事 <v 生>乙</v>', '【旦】甲 敘事 【生】乙', ['旦']],
+    ['<v 旦>甲</v> <v 生>乙</v> 旁白', '【旦】甲 【生】乙 旁白', ['旦']],
+    ['旁白 <v 旦>甲</v> <v 生>乙</v>', '旁白 【旦】甲 【生】乙', []],
+    ['<v 旦>甲</v> <v 生>乙', '【旦】甲 【生】乙', ['旦']],
+    ['<v 旦>甲', '【旦】甲', ['旦']],
+  ];
+  for (const [payload, words, roles] of cases) {
+    const {cues} = readCaptions(Buffer.from(inlineCue(payload)), {format:'vtt'});
+    assert.deepEqual(cues, [{start:500,end:3000,words,roles}], payload);
+  }
+});
+
+test('CLI retains both same-line speakers and original timestamps on VTT → SRT → SRT', t => {
+  const tmp = mkdtempSync(path.join(tmpdir(),'cueharbor-inline-'));
+  t.after(() => rmSync(tmp,{recursive:true,force:true}));
+  const vtt = path.join(tmp,'rehearsal.vtt'), srt = path.join(tmp,'rehearsal.srt');
+  writeFileSync(vtt,siblingVtt);
+  const run = (role, source) => spawnSync(process.execPath, [path.join(__dirname,'cueharbor.cjs'),'--role',role,source], {encoding:'utf8',timeout:10_000});
+  const converted = run('生',vtt);
+  assert.equal(converted.status,0,converted.stderr);
+  assert.equal(converted.stdout,siblingSrt);
+  writeFileSync(srt,converted.stdout);
+  for (const role of ['旦','生']) {
+    const roundTripped = run(role,srt);
+    assert.equal(roundTripped.status,0,roundTripped.stderr);
+    assert.equal(roundTripped.stdout,siblingSrt);
+  }
+});
 
 test('UTF-8, BOM variants, GB18030 and Big5 preserve Chinese and intervals', () => {
   for (const [bytes, expected, encoding] of [
@@ -103,4 +151,16 @@ test('offline interface wiring keeps previous subtitles after an invalid import'
   await submit();
   assert.match(dom('status').textContent,/GB18030/);
   assert.match(dom('preview').textContent,/【旦】唱/);
+
+  dom('encoding').value='';
+  const inlineBytes = new TextEncoder().encode(siblingVtt);
+  dom('file').files=[{name:'one-line.vtt',size:inlineBytes.length,arrayBuffer:async()=>inlineBytes.buffer}];
+  await submit();
+  assert.ok(dom('role').options.some(option => option.value === '生'));
+  dom('role').value='生';
+  dom('role').handlers.change();
+  assert.equal(dom('preview').textContent,siblingSrt);
+  dom('export').handlers.click();
+  assert.equal(saved,'one-line.utf8.srt');
+  assert.equal(await output.text(),siblingSrt);
 });

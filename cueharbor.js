@@ -58,7 +58,29 @@ function millis(stamp, vtt) {
   if (!Number.isSafeInteger(result)) throw Error('Timestamp is too large.');
   return result;
 }
+
+// Only rewrite a whole line of closed sibling voice spans. Mixed narration
+// and open/nested spans fall back to the original text normalization.
+function splitSiblingVoices(line) {
+  const tags = /<v(?:\.[^\s<>]+)*[ \t]+[^<>\r\n]+>|<\/v>/g;
+  let start = -1, cursor = 0;
+  const spans = [];
+  for (const tag of line.matchAll(tags)) {
+    if (tag[0] === '</v>') {
+      if (start < 0) return line;
+      cursor = tag.index + tag[0].length;
+      spans.push(line.slice(start,cursor));
+      start = -1;
+    } else {
+      if (start >= 0 || line.slice(cursor,tag.index).trim()) return line;
+      start = tag.index;
+    }
+  }
+  if (start >= 0 || spans.length < 2 || line.slice(cursor).trim()) return line;
+  return spans.join('\n');
+}
 function voiceLabels(text) {
+  text = text.split('\n').map(splitSiblingVoices).join('\n');
   return text.replace(/<v(?:\.[^\s<>]+)*[ \t]+([^<>\r\n]+)>/g, (_, name) => {
     const label = name.trim();
     if (!label || /[【】]/.test(label)) throw Error('Invalid WebVTT voice label.');
