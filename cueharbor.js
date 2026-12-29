@@ -109,7 +109,11 @@ function readCaptions(bytes, {format = 'srt', legacy} = {}) {
   const cues = [];
   for (const block of blocks) {
     const lines = block.split('\n');
-    if (vtt && /^(?:NOTE(?:[ \t]|$)|(?:STYLE|REGION)$)/.test(lines[0])) continue;
+    const nestedTime = line => /^[ \t]*(?:\d{2,}:)?\d{2}:\d{2}[.,]\d{3}[ \t]+-->/.test(line);
+    if (vtt && /^(?:NOTE(?:[ \t]|$)|(?:STYLE|REGION)$)/.test(lines[0])) {
+      if (lines.slice(1).some(nestedTime)) throw Error('Separate comments or styles from cues with a blank line.');
+      continue;
+    }
     if (cues.length >= MAX_CUES) throw Error('Subtitle contains more than 5000 cues.');
     if (!lines[0].includes('-->') && (vtt || /^\s*\d+\s*$/.test(lines[0]))) lines.shift();
     const heading = lines.shift()?.trim() ?? '';
@@ -119,6 +123,7 @@ function readCaptions(bytes, {format = 'srt', legacy} = {}) {
       if (!timing) throw Error('Expected a timestamp line.');
       const start = millis(timing[1], vtt), end = millis(timing[2], vtt);
       if (end <= start) throw Error('End must be after start.');
+      if (lines.some(nestedTime)) throw Error('A blank line is missing between cues.');
       const payload = lines.join('\n').trim();
       const words = vtt ? voiceLabels(payload).split('\n').filter(line => line.trim()).join('\n').trim() : payload;
       if (!words) throw Error('Cue is empty.');
@@ -131,5 +136,30 @@ function readCaptions(bytes, {format = 'srt', legacy} = {}) {
 function selectRole(cues, role) {
   return role === undefined ? cues : cues.filter(cue => cue.roles.includes(role));
 }
-const CueHarbor = {readCaptions, selectRole, toSrt, SAMPLE, MAX_BYTES};
+// Build a chronological union of half-open rehearsal intervals. No dialogue leaves this path.
+function rehearsalCuts(cues, lead=0, tail=0) {
+  if (!Array.isArray(cues) || !cues.length || cues.length > MAX_CUES) throw Error('Choose 1 to 5000 cues.');
+  const padding = value => {
+    if (!/^[0-9]{1,5}$/.test(String(value)) || Number(value)>60000)
+      throw Error('Use whole milliseconds from 0 to 60000.');
+    return Number(value);
+  };
+  lead=padding(lead);tail=padding(tail);
+  const intervals=cues.map(({start,end})=>{
+    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=end||!Number.isSafeInteger(end+tail))
+      throw Error('Invalid source interval.');
+    return {start:Math.max(0,start-lead),end:end+tail};
+  }).sort((a,b)=>a.start-b.start||a.end-b.end);
+  const merged=[];
+  for(const span of intervals){
+    const prev=merged.at(-1);
+    if(prev && span.start<=prev.end)prev.end=Math.max(prev.end,span.end);
+    else merged.push(span);
+  }
+  return merged;
+}
+function cutsCsv(spans) {
+  return 'in_ms,out_ms\n'+spans.map(s=>s.start+','+s.end+'\n').join('');
+}
+const CueHarbor = {readCaptions, selectRole, toSrt, rehearsalCuts, cutsCsv, SAMPLE, MAX_BYTES};
 if (typeof module !== 'undefined') module.exports = CueHarbor;

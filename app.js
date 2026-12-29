@@ -7,8 +7,43 @@ function render() {
   const matching = CueHarbor.selectRole(current.cues, roles.value || undefined);
   el('preview').textContent = matching.length ? CueHarbor.toSrt(matching.slice(0, 25)) : '没有匹配的字幕。';
   download.disabled = !matching.length;
+  showCuts();
   show(filename + ' · ' + current.encoding.toUpperCase() + ' · ' + matching.length + ' / ' + current.cues.length + ' 条');
 }
+function showCuts(){
+  el('cuts').disabled=true;
+  el('cutsPreview').hidden=true;el('cutsPreview').textContent='';
+  if(!current){el('cutsInfo').textContent='导入后即可预览片段。';return;}
+  try{
+    const selected=CueHarbor.selectRole(current.cues, roles.value||undefined);
+    const clips=CueHarbor.rehearsalCuts(selected,el('lead').value,el('tail').value);
+    const length=clips.reduce((total,cue)=>total+cue.end-cue.start,0);
+    el('cutsInfo').textContent=clips.length+' 段 · 共 '+(length/1000).toFixed(3)+' 秒'+
+      (clips.length>25?' · 仅预览前 25 段':'');
+    el('cutsPreview').textContent=CueHarbor.cutsCsv(clips.slice(0,25));
+    el('cutsPreview').hidden=false;el('cuts').disabled=false;
+    return clips;
+  }catch{el('cutsInfo').textContent='请输入 0 到 60000 之间的整数毫秒，并检查时间范围。';}
+}
+function saveText(text,type,name){
+  const url=URL.createObjectURL(new Blob([text],{type}));
+  const link=document.createElement('a');
+  link.href=url;link.download=name;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+for(const id of ['lead','tail'])el(id).addEventListener('input',showCuts);
+el('cuts').addEventListener('click',()=>{
+  const clips=showCuts();
+  if(clips)saveText(CueHarbor.cutsCsv(clips),'text/csv;charset=utf-8','cueharbor-keep.csv');
+});
+el('clear').addEventListener('click',()=>{
+  ticket++;current=null;filename='';file.value='';encoding.value='';
+  el('lead').value=el('tail').value='0';
+  const initial=document.createDocumentFragment();
+  initial.append(new Option('全部字幕',''));roles.replaceChildren(initial);
+  roles.disabled=download.disabled=true;
+  el('preview').textContent='尚无字幕。';show('已清空。');showCuts();
+});
 function loadCaptions(bytes, name, options) {
   const next = CueHarbor.readCaptions(bytes, options);
   const allRoles = [...new Set(next.cues.flatMap(c => c.roles))];
@@ -45,10 +80,5 @@ el('import').addEventListener('submit', async event => {
 roles.addEventListener('change', render);
 download.addEventListener('click', () => {
   const srt = CueHarbor.toSrt(CueHarbor.selectRole(current.cues, roles.value || undefined));
-  const url = URL.createObjectURL(new Blob([srt], {type:'application/x-subrip;charset=utf-8'}));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = (filename.replace(/\.[^.]*$/, '') || 'cueharbor') + '.utf8.srt';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  saveText(srt,'application/x-subrip;charset=utf-8',(filename.replace(/\.[^.]*$/, '')||'cueharbor')+'.utf8.srt');
 });

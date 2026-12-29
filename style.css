@@ -21,3 +21,9 @@ button:disabled {opacity:.54}
 #status {margin:.85rem 0 0; overflow-wrap:anywhere}
 .note {color:var(--muted); font-size:.9rem; margin-top:.6rem}
 pre {white-space:pre-wrap; overflow-wrap:anywhere; padding:.9rem; background:var(--bg); border-radius:.55rem; max-height:19rem; overflow:auto}
+button:not(:disabled){cursor:pointer}
+.actions label{min-width:0;flex:1 1 10.5rem}
+.actions input{width:100%}
+a{color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+@media(max-width:500px){main{width:calc(100% - 1.2rem);margin-top:1rem}.actions button{min-height:44px}}

@@ -164,3 +164,47 @@ test('offline interface wiring keeps previous subtitles after an invalid import'
   assert.equal(saved,'one-line.utf8.srt');
   assert.equal(await output.text(),siblingSrt);
 });
+
+const {rehearsalCuts,cutsCsv}=require('./cueharbor.js');
+test("role clips merge touching padded ranges and never include dialogue",()=>{
+  const {cues}=readCaptions(Buffer.from(SAMPLE),{format:"vtt"});
+  assert.equal(cutsCsv(rehearsalCuts(cues,100,100)),"in_ms,out_ms\n400,5100\n");
+  assert.equal(cutsCsv(rehearsalCuts(selectRole(cues,"生"),600,500)),"in_ms,out_ms\n0,3500\n");
+  assert.deepEqual(rehearsalCuts(cues),[{start:500,end:3000},{start:3200,end:5000}]);
+  for(const arg of [-1,"",60001,"0x10"," 3",3.5,NaN])assert.throws(()=>rehearsalCuts(cues,arg,0));
+  assert.throws(()=>rehearsalCuts([{start:0,end:Number.MAX_SAFE_INTEGER}],0,1));
+  assert.equal(cues[0].start,500);
+});
+test("missing separators do not leave raw timestamps in dialogue",()=>{
+  const srt='1\n00:00:01,000 --> 00:00:02,000\nline\n2\n00:00:03,000 --> 00:00:04,000\nnext';
+  assert.throws(()=>readCaptions(Buffer.from(srt)),/blank line/);
+  const vtt="WEBVTT\n\nNOTE missing line\n00:00.100 --> 00:01.500\nhidden\n\n00:04.000 --> 00:05.000\nshown";
+  assert.throws(()=>readCaptions(Buffer.from(vtt),{format:"vtt"}),/blank line/);
+});
+test("500 randomized rehearsal cut lists cover exactly the padded source milliseconds",()=>{
+  let seed=455;
+  const rand=n=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)%n);
+  for(let i=0;i<500;i++){
+    const raw=Array.from({length:1+rand(20)},()=>{
+      const start=rand(250);
+      return {start,end:start+1+rand(40),words:"DO_NOT_INCLUDE"};
+    });
+    const lead=rand(20),tail=rand(20),clips=rehearsalCuts(raw,lead,tail);
+    for(let j=1;j<clips.length;j++)assert.ok(clips[j-1].end<clips[j].start);
+    const covered=Array(320).fill(false);
+    for(const c of raw)covered.fill(true,Math.max(0,c.start-lead),c.end+tail);
+    const actual=Array(320).fill(false);
+    for(const c of clips)actual.fill(true,c.start,c.end);
+    assert.deepEqual(actual,covered);assert.doesNotMatch(cutsCsv(clips),/DO_NOT_INCLUDE/);
+  }
+});
+test("CLI cut output and padding validation",()=>{
+  const run=(...args)=>spawnSync(process.execPath,[path.join(__dirname,"cueharbor.cjs"),...args,path.join(__dirname,"examples","rehearsal.vtt")],{encoding:"utf8"});
+  const clips=run("--role","生","--format","cuts","--lead-ms","300","--tail-ms","200");
+  assert.equal(clips.status,0);
+  assert.equal(clips.stdout,"in_ms,out_ms\n200,3200\n");
+  for(const args of [["--format","x"],["--tail-ms","1"],["--format","cuts","--lead-ms","1.2"]]){
+    const result=run(...args);
+    assert.notEqual(result.status,0);assert.equal(result.stdout,"");
+  }
+});

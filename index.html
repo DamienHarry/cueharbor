@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>曲笺 CueHarbor｜戏曲字幕转码台</title>
 <link rel="stylesheet" href="style.css">
 <script src="cueharbor.js" defer></script>
@@ -28,6 +30,7 @@
       <div class="actions">
         <button type="submit">读取文件</button>
         <button type="button" class="quiet" id="sample">试用虚构对白</button>
+        <button type="button" class="quiet" id="clear">清空</button>
       </div>
     </form>
     <p id="status" role="status">请选择文件，或先试用示例。</p>
@@ -38,8 +41,20 @@
       <label>行当<select id="role" disabled><option value="">全部字幕</option></select></label>
       <button id="export" disabled>下载 UTF-8 SRT</button>
     </div>
-    <p class="note">筛中一位行当时，保留整条字幕；不拆分同一时间段的其他对白。预览最多 25 条，下载包含所有匹配条目。</p>
+    <p class="note">筛中一位行当时，保留整条字幕，不拆分同一时间段的其他对白。预览最多 25 条，下载包含所有匹配条目。</p>
     <pre id="preview" tabindex="0" aria-label="字幕预览">尚无字幕。</pre>
+  </section>
+  <section class="panel" aria-labelledby="clip-title">
+    <h2 id="clip-title">3. 导出排练片段</h2>
+    <p>按当前行当生成剪辑区间。可在唱词前后留白，重叠或相接的片段会合并。</p>
+    <div class="actions">
+      <label>提前（毫秒）<input id="lead" type="number" min="0" max="60000" step="1" value="0"></label>
+      <label>延后（毫秒）<input id="tail" type="number" min="0" max="60000" step="1" value="0"></label>
+      <button id="cuts" disabled>下载剪辑 CSV</button>
+    </div>
+    <p id="cutsInfo" role="status" class="note">导入后即可预览片段。</p>
+    <pre id="cutsPreview" hidden tabindex="0" aria-label="剪辑区间预览"></pre>
+    <p class="note">CSV 只有起止毫秒数，可配合 <a href="https://github.com/DamienHarry/cutline-conform" rel="noreferrer">Cutline Conform</a> 重排字幕。延后时间可能超过片尾，请核对媒体时长。本工具不会剪辑音视频。</p>
   </section>
 </main>
 </body>
