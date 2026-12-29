@@ -3,6 +3,7 @@
 **把旧戏曲字幕变成剪辑工具能读的 UTF-8 SRT。** 导入字幕、按行当筛选，再导出。无需账号、网络或上传。浏览器版不播放或处理音视频。
 
 Convert legacy Chinese subtitle files to portable UTF-8 SubRip. Select a role without losing the other speaker’s reply in a shared cue.
+[在线试用 · Open the demo](https://damienharry.github.io/DamienHarry/demos/cueharbor/)
 
 ## 用法 / Quick start
 
