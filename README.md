@@ -1,60 +1,79 @@
-# 曲笺 CueHarbor
+# CueHarbor · 曲笺
 
-**把旧戏曲字幕变成剪辑工具能读的 UTF-8 SRT。** 导入字幕、按行当筛选，再导出。无需账号、网络或上传。浏览器版不播放或处理音视频。
+**Keep the reply. Skip the next line.** Turn a role’s subtitles into a rehearsal cut list and a matching SRT. See how much of the surrounding dialogue you can avoid by shortening the padding.
 
-Convert legacy Chinese subtitle files to portable UTF-8 SubRip. Select a role without losing the other speaker’s reply in a shared cue.
-[在线试用 · Open the demo](https://damienharry.github.io/DamienHarry/demos/cueharbor/)
+[Try the last ferry](https://damienharry.github.io/DamienHarry/demos/cueharbor/#padding-en) · [Opera duet](https://damienharry.github.io/DamienHarry/demos/cueharbor/#duet-en) · [Offline HTML](https://damienharry.github.io/DamienHarry/demos/cueharbor/index.html) · [简体中文](README.zh-CN.md)
 
-## 用法 / Quick start
+[![Mara’s three cues. The padding includes 1.4 seconds of other cues, while 0.2 seconds overlap the selected lines themselves.](docs/rehearsal.png)](https://damienharry.github.io/DamienHarry/demos/cueharbor/#padding-en)
 
-1. 下载或克隆仓库，打开本地 `index.html`，先点「试用虚构对白」。
-2. 导入 `.srt` 或 `.vtt`。默认读取 UTF-8，也识别带 BOM 的 UTF-16 SRT。知道旧 SRT 的编码时，在菜单选择 GB18030/GBK 或 Big5。本工具不会猜测旧编码。
-3. 在「行当」选择 `旦`、`生` 等，或保留全部。预览只显示前 25 条，下载包含所有匹配条目。
+## Can you cut out the last call?
 
-CLI (Node.js 20+, no dependencies):
+Mara has three cues in a [six-cue ferry scene](examples/last-ferry.vtt). She wants half a second to prepare and 700 ms after each line. Theo replies in the first gap. The chorus calls the last ferry while Mara is still speaking.
 
-~~~sh
-node cueharbor.cjs --role 旦 examples/rehearsal.vtt > rehearsal.utf8.srt
+Select **Stop padding at other cues**. The timeline compares both choices.
+
+| What changes | Full padding | Limited padding |
+| --- | ---: | ---: |
+| Clips after merging touching intervals | 2 | 3 |
+| Duration after joining | 6.400 s | 4.700 s |
+| Other cues inside the padding | 1.400 s | 0 s |
+| Other cues during Mara’s lines | 0.200 s | 0.200 s |
+| Shared cues retained | 1 | 1 |
+
+The last call starts at 4.000 s. Mara’s cue ends at 4.200 s. A time cut that keeps her whole line also keeps those 200 ms. Theo’s “Wait.” shares a cue with Mara, so his reply stays as well.
+
+Why does the cut get **1.700 s shorter**? Each side stops at the nearest excluded cue. It also drops 300 ms of quiet time beyond the last call. The chart uses subtitle timestamps. It cannot detect speech or silence in the recording.
+
+[Keep list](examples/rehearsal-cuts.csv) · [Retimed SRT](examples/rehearsal-retimed.srt) · [Counts and durations](examples/padding.json)
+
+## Use your own subtitles
+
+Open `index.html` in a checkout with its CSS and JavaScript files beside it. Or save the [single-file version](https://damienharry.github.io/DamienHarry/demos/cueharbor/index.html) and open it locally. The app makes no uploads, keeps no input history and needs no player.
+
+1. Choose a file and select **Load subtitles**. WebVTT requires UTF-8. SRT supports UTF-8 and UTF-16 with a byte order mark. For older SRT files, select GB18030/GBK or Big5 if you know the encoding. An unsuccessful import leaves the last valid input in place.
+2. Pick a speaker, or keep all subtitles. Enter 0–60,000 whole milliseconds before and after each cue. Previews show up to 25 entries. Exports include every match.
+3. For a conversion with the original times, choose **Original UTF-8 SRT**. For an edit, download **Keep list CSV** and **Retimed SRT** with the same settings. The SRT assumes you join those intervals in order, at the original speed, without transitions or extra gaps. Cut the recording separately. Check that the final padded time fits your media.
+
+**Compare both (JSON)** contains counts and durations for both plans. The CSV has only `in_ms,out_ms`. Timing can still reveal rehearsal patterns. Both SRT files contain dialogue.
+
+## Reproduce the example
+
+Node.js 20+ with the relevant ICU encodings. No packages required. Run commands in the repository and use fresh filenames for redirection.
+
+```sh
+node cueharbor.cjs --role Mara --lead-ms 500 --tail-ms 700 --format audit examples/last-ferry.vtt
+node cueharbor.cjs --role Mara --lead-ms 500 --tail-ms 700 --avoid-other-cues --format cuts examples/last-ferry.vtt > keep.csv
+node cueharbor.cjs --role Mara --lead-ms 500 --tail-ms 700 --avoid-other-cues --format retimed examples/last-ferry.vtt > joined.srt
+```
+
+To verify the result independently, clone [Cutline Conform](https://github.com/DamienHarry/cutline-conform) next to CueHarbor. Apply the CSV to the **original** timing of the filtered track.
+
+```sh
+node cueharbor.cjs --role Mara examples/last-ferry.vtt > original.srt
+python ../cutline-conform/conform.py original.srt keep.csv -o checked.srt
+```
+
+The three starts in both `checked.srt` and `joined.srt` should be 200, 1,500 and 3,200 ms. For a constant shift or two-point drift correction, try [Subtitle Offset Studio](https://github.com/DamienHarry/subtitle-offset-studio).
+
+## Chinese opera and two voices on one line
+
+```sh
+node cueharbor.cjs --role 生 examples/shared-line.vtt
+node cueharbor.cjs --role 生 --format cuts --lead-ms 300 --tail-ms 200 examples/rehearsal.vtt
 node cueharbor.cjs --encoding gb18030 old.srt > old.utf8.srt
-node --test cueharbor.test.cjs
-~~~
+```
 
-For legacy decoding the Node runtime must include the relevant ICU encodings. On failure the CLI exits nonzero; when redirecting output, choose a new filename so a failed conversion cannot truncate the input.
+The [duet](examples/shared-line.vtt) puts 旦 and 生 on one line. Selecting either keeps both voices at 0.500–3.000 s. The second command keeps 200–3,200 ms. Command failures return a nonzero exit code.
 
-## 同一行的双人对白 / Two voices on one line
+## Interpretation and limits
 
-`examples/shared-line.vtt` 把旦、生的两句对白放在同一条、同一行字幕里。
-按「生」筛选时，导出仍会保留「旦」的前一句，时间也仍是 0.500–3.000 秒。
+- A leading `【旦】` and `【旦·唱】` count as the same role. A [WebVTT](https://www.w3.org/TR/webvtt1/) voice at the start of a line becomes a bracket label. A line made entirely of explicitly closed sibling voice spans becomes one labeled line per voice. Mixed narration and unclosed spans are left together. Only leading labels set the roles.
+- An excluded cue is any cue without the selected role, including an unlabeled cue. A shared cue stays intact. Overlapping excluded intervals count once. Selected intervals are never shortened. Clips that touch or overlap merge. The original SRT is ordered by start time with new cue numbers. Retimed output breaks start-time ties by end time, then original order.
+- WebVTT settings, styles, regions and comments are dropped. Non-voice markup and entities remain literal in the output file. Players may render them differently. This tool processes text only. All sample dialogue is fictional.
+- Each file is limited to 6 MB, 1.5 million UTF-16 code units and 5,000 cues. The app displays up to 5,000 distinct roles.
 
-~~~sh
-node cueharbor.cjs --role 生 examples/shared-line.vtt > shared-line.utf8.srt
-~~~
+## Tests
 
-The example uses consecutive, explicitly closed WebVTT voice spans. The SRT
-contains one labeled line per voice, with the original cue interval. Selecting
-either role keeps both lines. The dialogue is invented.
+Run `node --test cueharbor.test.cjs` for encoding, timing, CLI and browser wiring tests, including 2,000 generated schedules checked one millisecond at a time. With Python Playwright and its Chromium engine installed, run `python browser_test.py`. Set `TEST_ENGINE` to `firefox` or `webkit` for another engine. The browser test uses synthetic files and blocks external requests.
 
-## 按行当剪出练习片段 / Rehearsal clips
-
-在「导出排练片段」输入提前和延后的毫秒数。筛选行当“生”，提前 300 毫秒，延后 200 毫秒。示例原句在 500–3000 毫秒，生成的剪辑段为 200–3200 毫秒。CSV 只有时间，不含文件名、行当或对白。保留的时间段仍可能透露排练节奏。
-
-~~~sh
-node cueharbor.cjs --role 生 examples/rehearsal.vtt > scene.srt
-node cueharbor.cjs --role 生 --format cuts --lead-ms 300 --tail-ms 200 examples/rehearsal.vtt > keep.csv
-python ../cutline-conform/conform.py scene.srt keep.csv -o scene-edited.srt
-~~~
-
-Clone [Cutline Conform](https://github.com/DamienHarry/cutline-conform) beside this repository for the last command. The duet starts 300 ms into the new timeline and ends at 2,800 ms. Both speakers remain. Always use fresh output paths for shell redirection.
-
-Padding is in whole milliseconds from 0 to 60,000 per side. Each interval starts at or after zero. Touching or overlapping intervals merge exactly once, in chronological order. Review the final end time against the recording. The converter has no access to the duration of your media. You must cut the recording separately with the same edit list.
-
-## What stays intact
-
-- Cue intervals, overlaps and dialogue text. Supported same-line voice spans are split into labeled lines. Export sorts by starting time and renumbers entries. A failed browser import leaves the previous successful import available.
-- Leading `【旦】` and `【旦·唱】` on separate lines count as the same role. In [WebVTT](https://www.w3.org/TR/webvtt1/), a voice tag at the start of a line becomes a leading bracket label. A line that consists only of two or more explicitly closed sibling voice spans is split into separate labeled lines. If any listed role matches, the whole cue survives. Unlabelled cues remain under “all captions.”
-- WebVTT must be UTF-8. This converter drops cue settings, regions, styles and comments. Non-voice inline markup and entities are preserved as text in the file. How they display depends on the receiving player. Other inline speaker switches (for example, adjacent spans mixed with unlabelled narration or a missing close tag) are not split. Filtering still uses the resulting line-leading labels.
-- The demo has invented dialogue and no audio/recordings. Each file may contain up to 6 MB of raw data, 1.5 million JavaScript code units and 5,000 cues.
-
-The standard SRT output also works as input to [Cutline Conform](https://github.com/DamienHarry/cutline-conform) for edit-list retiming. For constant shifts and two-point drift correction, use [Subtitle Offset Studio](https://github.com/DamienHarry/subtitle-offset-studio).
-
-MIT. See [LICENSE](LICENSE).
+[MIT license](LICENSE)
