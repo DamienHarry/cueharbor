@@ -208,3 +208,124 @@ test("CLI cut output and padding validation",()=>{
     assert.notEqual(result.status,0);assert.equal(result.stdout,"");
   }
 });
+
+const {planRehearsal,retime,FERRY}=require('./cueharbor.js');
+const stage=()=>readCaptions(Buffer.from(FERRY),{format:'vtt'}).cues;
+const example=name=>readFileSync(path.join(__dirname,'examples',name),'utf8').replace(/\r\n/g,'\n');
+test('Mara keeps three cues, a shared reply and 200 ms of unavoidable overlap',()=>{
+  assert.equal(FERRY,example('last-ferry.vtt'));
+  const cues=stage();
+  const plan=planRehearsal(cues,'Mara',500,700);
+  assert.deepEqual(plan.full,[{start:500,end:4900},{start:5200,end:7200}]);
+  assert.deepEqual(plan.trimmed,[{start:800,end:2200},{start:2900,end:4200},{start:5200,end:7200}]);
+  assert.deepEqual(plan.stats,{
+    format:'cueharbor-padding/1', cues:6, selected:3, shared:1,
+    fullClips:2, trimmedClips:3, selectedMs:3000, fullMs:6400, trimmedMs:4700,
+    paddingOverlapMs:1400, coreOverlapMs:200
+  });
+  const joined=retime(selectRole(cues,'Mara'),plan.trimmed);
+  assert.deepEqual(joined.map(({start,end})=>[start,end]),[[200,1200],[1500,2700],[3200,4000]]);
+  assert.match(joined[1].words,/【Theo】Wait/);
+  assert.equal(cutsCsv(plan.trimmed),example('rehearsal-cuts.csv'));
+  assert.equal(toSrt(joined),example('rehearsal-retimed.srt'));
+  assert.deepEqual(plan.stats,JSON.parse(example('padding.json')));
+});
+
+test('avoid crossing an excluded interval, even if that leaves some quiet padding behind',()=>{
+  const cue=(start,end,name)=>({start,end,roles:name ? [name] : []});
+  const core=cue(10,20,'x');
+  const check=(...other)=>planRehearsal([core,...other],'x',8,9);
+  assert.deepEqual(check().trimmed,[{start:2,end:29}]);
+  assert.deepEqual(check(cue(6,8),cue(22,24)).trimmed,[{start:8,end:22}]);
+  assert.deepEqual(check(cue(1,10),cue(20,21)).trimmed,[{start:10,end:20}]);
+  assert.deepEqual(check(cue(10,20)).trimmed,[{start:2,end:29}]);
+  assert.deepEqual(check(cue(2,25)).trimmed,[{start:10,end:20}]);
+  assert.equal(check(cue(5,14),cue(8,19),cue(19,20)).stats.coreOverlapMs,10);
+  assert.equal(check(cue(5,14),cue(8,19),cue(19,20)).stats.paddingOverlapMs,5);
+  assert.deepEqual(check(cue(2,25,'x')).trimmed,[{start:0,end:34}]);
+  assert.deepEqual(planRehearsal([core,cue(20,21)],undefined,8,9).trimmed,[{start:2,end:30}]);
+});
+
+test('validate bounds and reject uncovered or partial cues',()=>{
+  const cues=stage();
+  assert.throws(()=>planRehearsal(cues,'X'),/matched/);
+  assert.throws(()=>planRehearsal(cues,'Mara',1.5),/whole/);
+  assert.throws(()=>planRehearsal(cues,'Mara',0,60001),/whole/);
+  assert.throws(()=>planRehearsal([],undefined));
+  assert.throws(()=>planRehearsal([{start:0,end:2}]));
+  assert.throws(()=>retime(cues,[]));
+  assert.throws(()=>retime(cues,[{start:400,end:8000}]));
+  assert.throws(()=>retime(cues,[{start:0,end:3100},{start:3100,end:9000}]));
+  assert.throws(()=>retime(cues,[{start:0,end:5000},{start:3000,end:9000}]));
+  const end=Number.MAX_SAFE_INTEGER;
+  const a=[{start:end-100,end,roles:['x']}];
+  assert.throws(()=>planRehearsal(a,'x',0,1));
+  const plan=planRehearsal(a,'x',500,0);
+  const target=retime(a,plan.trimmed);
+  assert.equal(target[0].start,500);assert.equal(target[0].end,600);
+});
+
+test('2,000 schedules agree with a millisecond-by-millisecond padding walk',()=>{
+  let seed=3201567;
+  const rnd=n=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)>>>4)%n;
+  const range=(a,b)=>Array.from({length:b-a},(_,i)=>i+a);
+  function mask(spans){
+    const track=new Uint8Array(120);
+    for (const {start,end} of spans) track.fill(1,start,end);
+    return track;
+  }
+  const total=a=>a.reduce((n,x)=>n+x,0);
+  for(let trial=0;trial<2000;trial++) {
+    const cues=range(0,1+rnd(21)).map(i=>{
+      const start=rnd(85);
+      const roles=i===0?['s']:[[],['s','t'],['t'],['s']][rnd(4)];
+      return {start,end:start+1+rnd(17),roles,words:'PRIVATE_'+i};
+    });
+    const before=JSON.stringify(cues);
+    const lead=rnd(14),tail=rnd(14);
+    const plan=planRehearsal(cues,'s',lead,tail);
+    const chosen=cues.filter(x=>x.roles.includes('s'));
+    const absent=mask(cues.filter(x=>!x.roles.includes('s')));
+    const playing=mask(chosen),wanted=playing.slice(),ordinary=playing.slice();
+    for(const cue of chosen) {
+      ordinary.fill(1,Math.max(0,cue.start-lead),cue.end+tail);
+      for(let i=cue.start-1;i>=Math.max(0,cue.start-lead)&&!absent[i];i--) wanted[i]=1;
+      for(let i=cue.end;i<cue.end+tail&&!absent[i];i++) wanted[i]=1;
+    }
+    assert.deepEqual(mask(plan.trimmed),wanted);
+    assert.deepEqual(mask(plan.full),ordinary);
+    assert.deepEqual(plan.full,rehearsalCuts(chosen,lead,tail));
+    assert.equal(plan.stats.trimmedMs,total(wanted));
+    assert.equal(plan.stats.paddingOverlapMs,total(absent.map((v,i)=>v*(ordinary[i]-playing[i]))));
+    assert.equal(plan.stats.coreOverlapMs,total(absent.map((v,i)=>v*playing[i])));
+    assert.doesNotMatch(JSON.stringify(plan),/PRIVATE_|"s"|"t"/);
+    const joined=retime(chosen,plan.trimmed);
+    chosen.sort((a,b)=>a.start-b.start||a.end-b.end);
+    joined.forEach((cue,i)=>{
+      const orig=chosen[i];
+      assert.equal(cue.words,orig.words);
+      assert.equal(cue.start,total(wanted.slice(0,orig.start)));
+      assert.equal(cue.end,total(wanted.slice(0,orig.end)));
+    });
+    assert.equal(JSON.stringify(cues),before);
+  }
+});
+
+test('CLI exports a matching keep list, retimed SRT and text-free audit',()=>{
+  const run=(...args)=>spawnSync(process.execPath,[path.join(__dirname,'cueharbor.cjs'),
+    '--lead-ms','500','--tail-ms','700',...args,path.join(__dirname,'examples/last-ferry.vtt')],{encoding:'utf8'});
+  for(const [kind,name] of [['cuts','rehearsal-cuts.csv'],['retimed','rehearsal-retimed.srt']]) {
+    const r=run('--role','Mara','--format',kind,'--avoid-other-cues');
+    assert.equal(r.status,0,r.stderr);
+    assert.equal(r.stdout,example(name));
+  }
+  const audit=run('--role','Mara','--format','audit');
+  assert.equal(audit.status,0,audit.stderr);
+  assert.equal(audit.stdout,example('padding.json'));
+  assert.doesNotMatch(audit.stdout,/Mara|Theo|ferry|ticket|Chorus/);
+  for(const args of [['--format','cuts','--avoid-other-cues'],
+                       ['--role','Mara','--format','audit','--avoid-other-cues'],
+                       ['--role','Mara','--format','srt']]) {
+    const r=run(...args);assert.equal(r.status,1);assert.equal(r.stdout,'');
+  }
+});

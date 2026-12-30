@@ -50,6 +50,8 @@ function toSrt(cues) {
 const MAX_CUES = 5000;
 const SAMPLE = 'WEBVTT\n\n00:00.500 --> 00:03.000\n<v 旦>听风</v>\n<v 生>应一声</v>\n\n00:03.200 --> 00:05.000\n<v 旦>再唱一遍</v>\n';
 
+const FERRY = "WEBVTT\n\n00:00.300 --> 00:00.800\n<v Chorus>House lights.</v>\n\n00:01.000 --> 00:02.000\n<v Mara>Has the ferry left?</v>\n\n00:02.200 --> 00:02.900\n<v Theo>Only the first one.</v>\n\n00:03.000 --> 00:04.200\n<v Mara>Then we have time.</v><v Theo>Wait.</v>\n\n00:04.000 --> 00:04.600\n<v Chorus>Last call!</v>\n\n00:05.700 --> 00:06.500\n<v Mara>Here is my ticket.</v>\n";
+
 function millis(stamp, vtt) {
   const m = (vtt ? /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})$/
     : /^(\d{2,}):([0-5]\d):([0-5]\d),(\d{3})$/).exec(stamp);
@@ -150,6 +152,10 @@ function rehearsalCuts(cues, lead=0, tail=0) {
       throw Error('Invalid source interval.');
     return {start:Math.max(0,start-lead),end:end+tail};
   }).sort((a,b)=>a.start-b.start||a.end-b.end);
+  return union(intervals);
+}
+// Every caller passes freshly allocated, sorted half-open intervals.
+function union(intervals) {
   const merged=[];
   for(const span of intervals){
     const prev=merged.at(-1);
@@ -161,5 +167,92 @@ function rehearsalCuts(cues, lead=0, tail=0) {
 function cutsCsv(spans) {
   return 'in_ms,out_ms\n'+spans.map(s=>s.start+','+s.end+'\n').join('');
 }
-const CueHarbor = {readCaptions, selectRole, toSrt, rehearsalCuts, cutsCsv, SAMPLE, MAX_BYTES};
+function duration(spans) {
+  return spans.reduce((total, span) => total + (span.end - span.start), 0);
+}
+
+// Count time once even when several speakers have simultaneous cues.
+function intersectionMs(a, b) {
+  let i=0, j=0, sum=0;
+  while (i<a.length && j<b.length) {
+    const left=a[i], right=b[j];
+    sum+=Math.max(0,Math.min(left.end,right.end)-Math.max(left.start,right.start));
+    if (left.end<=right.end) i++;
+    if (right.end<=left.end) j++;
+  }
+  return sum;
+}
+
+// Padding stays connected to a selected cue. Stop at the first excluded
+// interval on each side. A cue touching the edge from inside the selection
+// cannot obstruct padding on the outside. The two edges therefore need
+// different strict inequalities. All three lists have increasing endpoints.
+function planRehearsal(cues, role, lead=0, tail=0) {
+  if (!Array.isArray(cues) || !cues.length || cues.length>MAX_CUES)
+    throw Error('Choose 1 to 5000 cues.');
+  const selected=[], excluded=[];
+  let shared=0;
+  for (const cue of cues) {
+    if (!Array.isArray(cue.roles)) throw Error('Missing cue roles.');
+    if (role===undefined || cue.roles.includes(role)) {
+      selected.push(cue);
+      if (cue.roles.length>1) shared++;
+    } else excluded.push(cue);
+  }
+  if (!selected.length) throw Error('No cues matched that role.');
+  const full=rehearsalCuts(selected,lead,tail);
+  const core=rehearsalCuts(selected);
+  const other=excluded.length ? rehearsalCuts(excluded) : [];
+  let left=0, right=0;
+  const trimmed=union(core.map(({start,end})=>{
+    while (left<other.length && other[left].start<start) left++;
+    while (right<other.length && other[right].end<=end) right++;
+    const from=Math.max(0,start-Number(lead));
+    const to=end+Number(tail);
+    return {
+      start:left ? Math.min(start,Math.max(from,other[left-1].end)) : from,
+      end:right<other.length ? Math.max(end,Math.min(to,other[right].start)) : to
+    };
+  }));
+  const fixed=intersectionMs(core,other);
+  const extra=intersectionMs(full,other)-fixed;
+  const stats={
+    format:'cueharbor-padding/1', cues:cues.length, selected:selected.length, shared,
+    fullClips:full.length, trimmedClips:trimmed.length,
+    selectedMs:duration(core), fullMs:duration(full), trimmedMs:duration(trimmed),
+    paddingOverlapMs:extra, coreOverlapMs:fixed
+  };
+  return {full,trimmed,core,other,stats};
+}
+
+// Match the output of an edit list with no repeats, no gaps on the target
+// timeline and every selected subtitle fully covered. Refuse partial inputs.
+function retime(cues, clips) {
+  if (!Array.isArray(clips) || !clips.length || clips.length>MAX_CUES ||
+      !Array.isArray(cues) || !cues.length || cues.length>MAX_CUES)
+    throw Error('Expected cues and chronological clips.');
+  let previous=0;
+  for (const {start,end} of clips) {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+        start<previous || end<=start) throw Error('Invalid or overlapping clips.');
+    previous=end;
+  }
+  let index=0, cursor=0;
+  // Like Cutline Conform, break start-time ties by end, then input order.
+  return cues.slice().sort((a,b)=>a.start-b.start||a.end-b.end).map(cue=>{
+    const {start,end}=cue;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<0 || end<=start)
+      throw Error('Invalid source interval.');
+    while (index<clips.length && clips[index].end<=start) {
+      cursor+=clips[index].end-clips[index].start;
+      index++;
+    }
+    const clip=clips[index];
+    if (!clip || start<clip.start || end>clip.end) throw Error('A selected cue is outside the clips.');
+    return {...cue,start:cursor+(start-clip.start),end:cursor+(end-clip.start)};
+  });
+}
+
+const CueHarbor = {readCaptions, selectRole, toSrt, rehearsalCuts, cutsCsv,
+  planRehearsal, retime, SAMPLE, FERRY, MAX_BYTES};
 if (typeof module !== 'undefined') module.exports = CueHarbor;
