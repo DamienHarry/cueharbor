@@ -114,7 +114,8 @@ test('offline interface wiring keeps previous subtitles after an invalid import'
   const elements = new Map();
   const dom = id => {
     if (!elements.has(id)) elements.set(id, {
-      value:'', files:[], textContent:'', disabled:false, handlers:{},
+      value:'', files:[], textContent:'', disabled:false, handlers:{},options:[{value:''}],
+      setAttribute(k,v){this[k]=v;},classList:{toggle(){}},
       addEventListener(type, handler) { this.handlers[type] = handler; },
       replaceChildren(fragment) { this.options=fragment.options; this.value=this.options[0].value; }
     });
@@ -122,7 +123,9 @@ test('offline interface wiring keeps previous subtitles after an invalid import'
   };
   let output, saved;
   const host = {
+    location:{hash:'#zh'},window:{matchMedia(){return {matches:false};}},
     document:{
+      documentElement:{}, querySelectorAll(){return [];},
       getElementById:dom,
       createDocumentFragment() { return {options:[],append(option) { this.options.push(option); }}; },
       createElement() { return {click() { saved=this.download; }}; }
